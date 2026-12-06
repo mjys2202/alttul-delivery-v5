@@ -1,9 +1,7 @@
 from pathlib import Path
-import html, json
+import html
 import streamlit as st
-import streamlit.components.v1 as components
 from calculator import METHODS, Method, compare_multi, monthly
-from ai_parser import PROMPT, parse_json
 from ocr_parser import read_image, extract_images
 from delivery_defaults import normalize, DEFAULTS, REGULAR
 
@@ -65,7 +63,11 @@ left.image(str(ROOT/'logo.webp'),use_container_width=True)
 right.markdown('<div class="hero"><div class="eyebrow">ALTTUL DELIVERY · TEAM 04</div><h1>알뜰배달단</h1><p>오늘도 똑똑한 한 끼.</p></div>',unsafe_allow_html=True)
 st.markdown('## 주문 정보를 가져오세요')
 st.caption('편한 방법으로 주문 정보를 입력해 보세요.')
-if 'mode' not in st.session_state: st.session_state.mode='직접 입력'
+if st.session_state.get('mode') not in ('사진 분석','직접 입력'):
+    st.session_state.mode='직접 입력'
+    st.session_state.auto_loaded=False
+    st.session_state.confirmed=False
+st.session_state.pop('chat_data',None)
 def choose_mode(name):
     st.session_state.mode=name
     if name=='직접 입력':
@@ -75,7 +77,7 @@ def choose_mode(name):
     st.session_state.auto_loaded=False
     st.session_state.confirmed=False
 with st.container(key='mode_cards'):
-    for col,(name,desc,icon) in zip(st.columns(3), [('사진 분석','스크린샷으로 간편하게',':material/document_scanner:'),('ChatGPT','AI 분석 결과 가져오기',':material/auto_awesome:'),('직접 입력','원하는 조건으로 설정',':material/edit_square:')]):
+    for col,(name,desc,icon) in zip(st.columns(2), [('사진 분석','스크린샷으로 간편하게',':material/document_scanner:'),('직접 입력','원하는 조건으로 설정',':material/edit_square:')]):
         with col:
             st.button(name+'\n\n'+desc,icon=icon,key='mode_'+name,type='primary' if st.session_state.mode==name else 'secondary',on_click=choose_mode,args=(name,),use_container_width=True)
 mode=st.session_state.mode
@@ -91,29 +93,10 @@ with st.container(border=True):
                 if not 1<=len(files)<=4 or sum(f.size for f in files)>20*1024*1024: raise ValueError('사진 1~4장, 총 20MB 이하로 선택하세요.')
                 with st.spinner('사진을 읽고 있어요…'): images=[read_image(f.getvalue()) for f in files]
                 st.session_state.ocr_text='\n'.join(i['text'] for i in images); st.session_state.ocr_data=normalize(extract_images(images)); apply(st.session_state.ocr_data)
-            except Exception as e: st.error(f'사진을 읽지 못했습니다: {e}. ChatGPT 또는 직접 입력을 이용하세요.')
+            except Exception as e: st.error(f'사진을 읽지 못했습니다: {e}. 다른 사진으로 다시 시도하거나 직접 입력을 이용하세요.')
         if 'ocr_data' in st.session_state:
             preview(st.session_state.ocr_data)
             with st.expander('인식한 글자 확인'): st.text(st.session_state.ocr_text)
-    elif mode=='ChatGPT':
-        st.markdown('#### AI로 주문 정보 가져오기')
-        st.caption('별도 API 비용 없이 이용하세요. ChatGPT 사용량 제한은 적용됩니다.')
-        st.write('**1. 분석 요청문 복사**')
-        # Copy occurs inside a user-clicked browser component. Download is a fallback.
-        payload=json.dumps(PROMPT,ensure_ascii=False).replace('<','\\u003c')
-        components.html('''<button id="copy" style="width:100%;padding:12px;background:#fff;color:#244f80;border:1px solid #b8c9db;border-radius:12px;font:600 15px sans-serif;cursor:pointer">분석 요청문 복사</button><script>const promptText='''+payload+''';document.getElementById('copy').onclick=async function(){try{await navigator.clipboard.writeText(promptText);this.textContent='복사 완료!'}catch(e){const t=document.createElement('textarea');t.value=promptText;document.body.appendChild(t);t.select();const ok=document.execCommand('copy');t.remove();this.textContent=ok?'복사 완료!':'아래 요청문 다운로드를 이용하세요';}};</script>''',height=55)
-        st.download_button('복사가 안 되면 요청문 다운로드',PROMPT,file_name='분석요청문.txt',mime='text/plain',use_container_width=True)
-        st.write('**2. ChatGPT에서 사진 분석**')
-        st.caption('개인정보를 가린 사진과 복사한 요청문을 함께 보내세요.')
-        st.link_button('ChatGPT 열기 ↗','https://chatgpt.com/',use_container_width=True)
-        st.write('**3. 분석 결과 가져오기**')
-        raw=st.text_area('ChatGPT 답변',placeholder='답변을 복사해 여기에 붙여넣으세요.',height=100,label_visibility='collapsed')
-        if st.button('분석 결과 확인',type='primary',use_container_width=True):
-            st.session_state.pop('chat_data',None)
-            st.session_state.auto_loaded=False
-            try: st.session_state.chat_data=normalize(parse_json(raw)); apply(st.session_state.chat_data)
-            except Exception: st.error('답변을 읽지 못했어요. ChatGPT가 생성한 전체 답변을 다시 복사해 주세요.')
-        if 'chat_data' in st.session_state: preview(st.session_state.chat_data)
     else: st.caption('아래에 주문 정보를 직접 입력하면 바로 비교할 수 있어요.')
 if mode!='직접 입력' and not st.session_state.get('auto_loaded',False):
     st.stop()
