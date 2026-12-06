@@ -48,6 +48,7 @@ def preview(data):
         if any(d.get(f) is not None for f in ('regular','member','displayed','minimum')):
             st.write(f"**{d['name']}** · 비회원 {won(d.get('regular'))} / 회원 {won(d.get('member'))}")
             if d.get('displayed') is not None: st.caption('사진 표시 요금: '+won(d['displayed']))
+    if data.get('coupon_discount') is not None: st.write('일반 쿠폰 할인: '+won(data['coupon_discount'])+' / 최소 적용금액: '+won(data.get('coupon_minimum')))
     for note in data.get('notes',[]): st.caption(note)
     st.caption('사진과 비교해 확인하세요. 불러오면 기존 주문 입력값이 교체됩니다.')
     st.button('주문 정보 불러오기',type='primary',on_click=apply,args=(data,),use_container_width=True)

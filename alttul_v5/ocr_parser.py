@@ -39,7 +39,21 @@ def read_image(raw):
             # Two vertically ordered prices are candidates, not proof of membership.
             d={'name':name,'minimum':None,'regular':None,'member':None,'displayed':None}
             if vals: d['displayed']=vals[-1]
-            if len(vals)==2 and vals[0]>vals[1] and re.search(r'배\s*민\s*클럽\s*할인',text): d['regular'],d['member']=vals
+            club_visible=bool(re.search(r'배\s*민\s*클럽\s*할인',text))
+            if name=='가게배달' and len(vals)==1:
+                d['regular']=d['member']=vals[0]
+            elif name!='가게배달' and club_visible and vals:
+                d['member']=vals[-1]
+                if len(vals)==2 and vals[0]>vals[1]: d['regular']=vals[0]
+                if d['regular'] is None:
+                    # Retry the faint price row between the time and the bold fee.
+                    gray=crop.convert('L')
+                    band=gray.crop((0,int(gray.height*.35),int(gray.width*.85),int(gray.height*.72)))
+                    band=ImageOps.autocontrast(band.resize((band.width*3,band.height*3)))
+                    raw_price=pytesseract.image_to_string(band,lang='eng',config='--psm 6 -c tessedit_char_whitelist=0123456789,',timeout=10)
+                    candidates=[int(v.replace(',','')) for v in re.findall(r'\d{1,3},\d{3}|\d{4,5}',raw_price)]
+                    candidates=[v for v in candidates if d['member']<v<=50000]
+                    if len(set(candidates))==1: d['regular']=candidates[0]
             delivery.append(d)
         if any('픽업' in w[0] for w in words): delivery.append({'name':'픽업','minimum':0,'regular':0,'member':0,'displayed':0})
         return {'text':text,'delivery':delivery}
@@ -51,7 +65,7 @@ def extract(text):
             for m in re.finditer(label+r'\s*[:：]?\s*([0-9][0-9,]*)\s*(?:원|운|%)',text): vals.add(int(m.group(1).replace(',','')))
         return next(iter(vals)) if len(vals)==1 else None
     restaurant=next((m.group(1).strip() for m in re.finditer(r'(?m)^\s*(BBQ[^\n>›]+?)(?:\s*[>›]|\s+함께주문|$)',text)), '')
-    return {'restaurant':restaurant,'food_total':find([r'메뉴\s*금액',r'음식\s*금액',r'음식\s*총\s*금액',r'주문\s*금액']),'final_total':find([r'결\s*제\s*예\s*정\s*금액',r'최종\s*결제\s*금액']),'coupon_discount':None,'coupon_minimum':None,'coupon_methods':[],'delivery':[], 'notes':[]}
+    return {'restaurant':restaurant,'food_total':find([r'메뉴\s*금액',r'음식\s*금액',r'음식\s*총\s*금액',r'주문\s*금액']),'final_total':find([r'결\s*제\s*예\s*정\s*금\s*액',r'최종\s*결제\s*금액']),'coupon_discount':None,'coupon_minimum':None,'coupon_methods':[],'delivery':[], 'notes':[]}
 
 def extract_images(images):
     text='\n'.join(i['text'] for i in images); out=extract(text)
@@ -63,9 +77,21 @@ def extract_images(images):
             vals={r.get(k) for r in rows if r.get(k) is not None}; d[k]=next(iter(vals)) if len(vals)==1 else None
         # Explicit club discount can reconstruct the original fee for the selected free-delivery card.
         club=re.search(r'배\s*민\s*클럽\s*할인[^\n]*?[-−]\s*([\d,]+)\s*원',text)
-        if name=='알뜰배달' and club and d['displayed']==0 and re.search(r'배\s*달\s*팁[^\n]*?0\s*[원운]',text):
+        if name=='알뜰배달' and club and d['displayed']==0 and re.search(r'배\s*달\s*팁[^\n]*?0\s*[원운%]',text):
             d['regular']=int(club.group(1).replace(',','')); d['member']=0
+        # Infer only the selected card from its explicit discount; never copy it to other cards.
         if name=='픽업': d.update(minimum=0,regular=0,member=0,displayed=0)
         out['delivery'].append(d)
-    out['notes']=['사진별 정보를 통합했습니다. 같은 주문인지 확인하세요. 두 요금이 인식되면 일반/회원 요금 후보로 표시합니다. 단일 표시 요금은 회원 여부 확인이 필요합니다. 배민클럽 할인은 일반 쿠폰에 포함하지 않습니다.']
+    # Only explicit ordinary coupon labels; never treat club savings as coupons.
+    discounts=set(); minimums=set()
+    for line in text.splitlines():
+        compact=re.sub(r'\s+','',line)
+        if '클럽' in compact: continue
+        m=re.search(r'(?:일반쿠폰|쿠폰할인|할인쿠폰)[:：-]?(\d[\d,]*)원',compact)
+        if m: discounts.add(int(m.group(1).replace(',','')))
+        m=re.search(r'(\d[\d,]*)원이상.*쿠폰',compact)
+        if m: minimums.add(int(m.group(1).replace(',','')))
+    if len(discounts)==1: out['coupon_discount']=discounts.pop()
+    if len(minimums)==1: out['coupon_minimum']=minimums.pop()
+    out['notes']=['사진별 정보를 통합했습니다. 같은 주문인지 확인하세요. 배민클럽 표시가 있으면 회원 요금 후보를 자동 입력합니다. 가게배달 단일 요금은 일반·회원 동일로 가정합니다. 모든 후보를 확인하세요. 배민클럽 할인은 일반 쿠폰에 포함하지 않습니다.']
     return out
