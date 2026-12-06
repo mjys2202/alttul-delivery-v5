@@ -49,7 +49,7 @@ def preview(data):
     data=normalize(data)
     st.markdown('#### 분석한 주문 정보')
     if data.get('restaurant'): st.write(data['restaurant'])
-    a,b=st.columns(2); a.metric('음식 총액',won(data.get('food_total'))); b.metric('사진 속 결제금액',won(data.get('final_total')))
+    a,b=st.columns(2); a.metric('음식 총액',won(data.get('food_total'))); b.metric('사진 속 결제예정금액 (확인용)',won(data.get('final_total')))
     for d in data.get('delivery',[]):
         if any(d.get(f) is not None for f in ('regular','member','displayed','minimum')):
             st.write(f"**{d['name']}** · 비회원 {won(d.get('regular'))} / 회원 {won(d.get('member'))}")
@@ -81,8 +81,8 @@ with st.container(key='mode_cards'):
 mode=st.session_state.mode
 with st.container(border=True):
     if mode=='사진 분석':
-        st.markdown('#### 장바구니 사진으로 시작')
-        st.caption('주소와 전화번호를 가린 사진을 올려 주세요. 음식 총액과 배달 방식별 요금 후보를 함께 찾습니다.')
+        st.markdown('#### 결제금액 확인 화면으로 시작')
+        st.caption('결제금액을 확인해주세요 화면을 올려 주세요. 장바구니 사진은 선택입니다. 주소와 전화번호는 가려 주세요.')
         files=st.file_uploader('사진 선택 (최대 4장)',type=['jpg','jpeg','png','webp'],accept_multiple_files=True)
         if st.button('사진 분석하기',type='primary',use_container_width=True):
             st.session_state.pop('ocr_data',None)
