@@ -8,3 +8,9 @@
 [data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]{display:none!important}
 .saving{background:#eaf5f2;color:#237c6b;border-radius:10px;padding:10px;font-weight:600;font-size:.9rem}
 @media(max-width:600px){.st-key-mode_cards button{min-height:100px;padding:8px 4px}.st-key-mode_cards button p{font-size:.85rem}}
+/* V7: discount and membership cards */
+.st-key-coupon_card,.st-key-extra_card,.st-key-membership_card{background:#fff!important;border:1px solid #dce5ef!important;border-radius:20px!important;padding:16px!important;box-shadow:0 4px 16px #142d4e08}
+.st-key-coupon_card_button button,.st-key-extra_card_button button{min-height:56px;justify-content:flex-start;padding:12px 16px;border-radius:14px;font-size:1rem}
+.st-key-coupon_card_button button[kind="secondary"],.st-key-extra_card_button button[kind="secondary"]{background:#edf2f7;color:#142d4e;border:0}
+.pattern{background:#edf4fa;border-radius:14px;padding:16px;color:#142d4e}.pattern small,.pattern strong{display:block}.pattern small{color:#53647a;margin-bottom:6px}.pattern strong{font-size:1.1rem}
+.st-key-compare_final button{min-height:62px;border-radius:16px;font-size:1.1rem;box-shadow:0 5px 14px #142d4e22}

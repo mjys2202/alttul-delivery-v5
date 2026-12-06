@@ -125,32 +125,62 @@ with st.container(border=True):
                             if regular>mem: st.markdown(f'<div class="saving">멤버십 {regular-mem:,}원 절약</div>',unsafe_allow_html=True)
                     else: st.caption('선택하여 비교에 추가')
     st.caption(f'{len(st.session_state.selected)}가지 주문 방식 선택됨')
-with st.container(border=True):
+def flip(key):
+    st.session_state[key]=not st.session_state.get(key,False)
+    st.session_state.confirmed=False
+
+def toggle_coupon_method(n):
+    chosen=list(st.session_state.get('coupon_methods',[]))
+    if n in chosen: chosen.remove(n)
+    else: chosen.append(n)
+    st.session_state.coupon_methods=chosen
+    st.session_state.confirmed=False
+
+with st.container(key='discount_section'):
     st.markdown('## 03 · 할인과 추가 메뉴')
-    use_coupon=st.toggle('일반 쿠폰 사용',key='use_coupon')
+    st.caption('더 저렴하게 주문할 수 있는 조건을 찾아보세요.')
+    use_coupon=st.session_state.get('use_coupon',False)
     threshold=discount=0; coupon_methods=[]
-    if use_coupon:
-        a,b=st.columns(2)
-        with a: threshold=amount('쿠폰 최소 적용금액','threshold')
-        with b: discount=amount('쿠폰 할인금액','discount')
-        coupon_methods=st.multiselect('쿠폰 적용 가능 방식',METHODS,key='coupon_methods')
-        st.caption('이미 배달비에 반영된 회원 할인은 제외하세요.')
+    with st.container(border=True,key='coupon_card'):
+        st.button('쿠폰 할인 · '+('사용 중' if use_coupon else '추가하기'),icon=':material/local_offer:',key='coupon_card_button',type='primary' if use_coupon else 'secondary',on_click=flip,args=('use_coupon',),use_container_width=True)
+        st.caption('사용 가능한 할인 쿠폰이 있나요?')
+        if use_coupon:
+            a,b=st.columns(2)
+            with a: threshold=amount('최소 적용금액 (원)','threshold')
+            with b: discount=amount('할인금액 (원)','discount')
+            st.markdown('**쿠폰 적용 가능 방식**')
+            for start in (0,2):
+                for col,n in zip(st.columns(2),METHODS[start:start+2]):
+                    with col:
+                        active=n in st.session_state.get('coupon_methods',[])
+                        st.button(n,icon=':material/check_circle:' if active else ':material/add_circle:',key='coupon_pick_'+n,type='primary' if active else 'secondary',on_click=toggle_coupon_method,args=(n,),use_container_width=True)
+            coupon_methods=st.session_state.get('coupon_methods',[])
+            st.caption('이미 배달비에 반영된 회원 할인은 제외하세요.')
     extras=[]
-    with st.expander('추가 메뉴도 비교하기 (선택)'):
-        st.caption('후보 중 한 개만 추가하는 경우를 각각 비교합니다.')
-        for i in range(3):
-            a,b=st.columns([2,1])
-            with a: name=st.text_input(f'메뉴 {i+1}',key=f'extra_name{i}')
-            with b: price=amount(f'가격 {i+1}',f'extra_price{i}',0)
-            if name.strip() and price: extras.append((name,price))
-with st.container(border=True):
+    extra_open=st.session_state.get('extra_open',False)
+    with st.container(border=True,key='extra_card'):
+        st.button('추가 메뉴 비교 · '+('사용 중' if extra_open else '추가하기'),icon=':material/shopping_basket:',key='extra_card_button',type='primary' if extra_open else 'secondary',on_click=flip,args=('extra_open',),use_container_width=True)
+        st.caption('음식을 추가하면 오히려 저렴해질까요?')
+        if extra_open:
+            st.caption('후보 중 한 개만 추가하는 경우를 각각 비교합니다.')
+            for i in range(3):
+                a,b=st.columns([2,1])
+                with a: name=st.text_input(f'메뉴 {i+1}',key=f'extra_name{i}',placeholder='예: 치즈볼')
+                with b: price=amount(f'가격 {i+1} (원)',f'extra_price{i}',0)
+                if name.strip() and price: extras.append((name,price))
+with st.container(key='membership_section'):
     st.markdown('## 04 · 멤버십 경제성')
-    a,b=st.columns(2)
-    with a: subscription=amount('월 구독료','subscription',3990)
-    with b: count=st.number_input('월 예상 주문 횟수',0,1000,4)
-    st.caption('구독료는 예시 기본값입니다. 실제 구독료를 확인하세요.')
+    with st.container(border=True,key='membership_card'):
+        st.markdown('### 멤버십, 가입하는 게 이득일까요?')
+        st.caption('한 달 예상 지출을 비교해 보세요.')
+        subscription=amount('월 구독료 (원)','subscription',3990)
+        count=st.slider('한 달 예상 주문 횟수',0,30,4,key='monthly_count')
+        if st.checkbox('월 30회 초과 주문',key='more_orders'):
+            count=st.number_input('월 예상 주문 횟수',31,1000,31,key='custom_count')
+        st.markdown(f'<div class="pattern"><small>나의 예상 주문 패턴</small><strong>월 {count}회 · 구독료 {won(subscription)}</strong></div>',unsafe_allow_html=True)
+        st.caption('구독료는 예시 기본값입니다. 실제 구독료를 확인하세요.')
 confirmed=st.checkbox('입력한 배달비와 최소 주문금액, 할인 조건을 확인했어요.',key='confirmed')
-if st.button('최저가 비교하기',type='primary',use_container_width=True):
+if st.button('최저가 비교하기',icon=':material/calculate:',key='compare_final',type='primary',use_container_width=True):
     if not confirmed or not methods or missing or food is None or food<=0 or None in (threshold,discount,subscription) or (use_coupon and not coupon_methods):
         st.warning('음식 금액, 선택한 배달 방식의 빈칸, 할인 조건 및 확인 체크를 확인해 주세요.')
     else:
