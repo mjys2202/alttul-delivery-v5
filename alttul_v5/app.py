@@ -4,7 +4,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from calculator import METHODS, Method, compare, monthly
 from ai_parser import PROMPT, parse_json
-from ocr_parser import read_image, extract
+from ocr_parser import read_image, extract_images
 
 ROOT=Path(__file__).parent
 st.set_page_config(page_title='알뜰배달단',page_icon='🛵',layout='centered')
@@ -25,11 +25,15 @@ def apply(data):
     for k,f in [('food','food_total'),('discount','coupon_discount'),('threshold','coupon_minimum')]: s[k]=data.get(f)
     s['use_coupon']=bool(data.get('coupon_discount'))
     s['selected']=[]
+    s['displayed_candidates']={}
     for n in METHODS:
         for f in ('minimum','regular','member'): s[n+f]=None
     for d in data.get('delivery',[]):
         n=d['name']
+        s['displayed_candidates'][n]=d.get('displayed')
         for f in ('minimum','regular','member'): s[n+f]=d.get(f)
+        if n=='픽업' and any(d.get(f) is not None for f in ('minimum','regular','member','displayed')):
+            for f in ('minimum','regular','member'): s[n+f]=0
         if any(d.get(f) is not None for f in ('regular','member','displayed')): s['selected'].append(n)
     s['coupon_methods']=data.get('coupon_methods',[])
     for i in range(3): s[f'extra_name{i}']=''; s[f'extra_price{i}']=0
@@ -65,15 +69,15 @@ mode=st.session_state.mode
 with st.container(border=True):
     if mode=='사진 분석':
         st.markdown('#### 장바구니 사진으로 시작')
-        st.caption('주소와 전화번호를 가린 사진을 올려 주세요. 음식 총액과 결제금액 후보를 찾습니다.')
+        st.caption('주소와 전화번호를 가린 사진을 올려 주세요. 음식 총액과 배달 방식별 요금 후보를 함께 찾습니다.')
         files=st.file_uploader('사진 선택 (최대 4장)',type=['jpg','jpeg','png','webp'],accept_multiple_files=True)
         if st.button('사진 분석하기',type='primary',use_container_width=True):
             st.session_state.pop('ocr_data',None)
             st.session_state.auto_loaded=False
             try:
                 if not 1<=len(files)<=4 or sum(f.size for f in files)>20*1024*1024: raise ValueError('사진 1~4장, 총 20MB 이하로 선택하세요.')
-                with st.spinner('사진을 읽고 있어요…'): text='\n'.join(read_image(f.getvalue()) for f in files)
-                st.session_state.ocr_text=text; st.session_state.ocr_data=extract(text)
+                with st.spinner('사진을 읽고 있어요…'): images=[read_image(f.getvalue()) for f in files]
+                st.session_state.ocr_text='\n'.join(i['text'] for i in images); st.session_state.ocr_data=extract_images(images)
             except Exception as e: st.error(f'사진을 읽지 못했습니다: {e}. ChatGPT 또는 직접 입력을 이용하세요.')
         if 'ocr_data' in st.session_state:
             preview(st.session_state.ocr_data)
@@ -131,10 +135,17 @@ with st.container(border=True):
                 with st.container(border=True,key='delivery_'+str(cards.index((n,desc,icon)))):
                     st.button(n+'\n\n'+desc+(' · 선택됨' if active else ' · 선택하기'),icon=icon,key='pick_'+n,type='primary' if active else 'secondary',on_click=toggle_method,args=(n,),use_container_width=True)
                     if active:
-                        minimum=amount('최소 주문금액',n+'minimum')
-                        regular=amount('일반 배달비',n+'regular')
-                        mem=amount('멤버십 배달비',n+'member')
-                        if None in (minimum,regular,mem): missing.append(n); st.caption('빈 금액을 확인해 주세요.')
+                        if n=='픽업':
+                            minimum=regular=mem=0
+                            st.caption('최소 주문금액 및 배달비 0원 (프로그램 가정)')
+                        else:
+                            minimum=amount('최소 주문금액',n+'minimum')
+                            regular=amount('일반 배달비',n+'regular')
+                            mem=amount('멤버십 배달비',n+'member')
+                        if None in (minimum,regular,mem):
+                            missing.append(n); st.caption('빈 금액을 확인해 주세요.')
+                            candidate=st.session_state.get('displayed_candidates',{}).get(n)
+                            if candidate is not None: st.caption('사진에서 읽은 표시 요금: '+won(candidate))
                         else:
                             methods.append((n,minimum,regular,mem))
                             if regular>mem: st.markdown(f'<div class="saving">멤버십 {regular-mem:,}원 절약</div>',unsafe_allow_html=True)

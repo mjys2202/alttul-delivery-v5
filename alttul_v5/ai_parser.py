@@ -1,6 +1,6 @@
 import json,re
 from calculator import METHODS
-PROMPT='''첨부한 배민 장바구니와 결제 화면을 동일 주문인지 확인하고 아래 JSON 형식으로만 출력해 주세요. 주소, 전화번호 등 개인정보는 제외하세요. 보이지 않는 값은 null, 금액은 원 단위 정수. 중복 화면을 합산하지 마세요. 음식 총액은 옵션 포함, 배달비 및 할인 전입니다. 회원 할인 배달비를 일반 쿠폰으로 중복 차감하지 마세요. 취소선만으로 회원 할인이라고 단정하지 마세요. 회원 여부가 불명확한 배달비는 displayed에만 기록하세요. 쿠폰 적용 방식이 불명확하면 coupon_methods는 빈 배열. 서로 다른 주문이면 notes에 경고하고 합산하지 마세요.
+PROMPT='''첨부한 배민 장바구니와 결제 화면을 동일 주문인지 확인하고 아래 JSON 형식으로만 출력해 주세요. 주소, 전화번호 등 개인정보는 제외하세요. 보이지 않는 값은 null, 금액은 원 단위 정수. 중복 화면을 합산하지 마세요. 음식 총액은 옵션 포함, 배달비 및 할인 전입니다. 회원 할인 배달비를 일반 쿠폰으로 중복 차감하지 마세요. 취소선만으로 회원 할인이라고 단정하지 마세요. 회원 여부가 불명확한 배달비는 displayed에만 기록하세요. 쿠폰 적용 방식이 불명확하면 coupon_methods는 빈 배열. 픽업이 실제로 표시된 경우에만 minimum, regular, member, displayed를 0으로 설정하세요 (프로그램 가정). 서로 다른 주문이면 notes에 경고하고 합산하지 마세요.
 '''+json.dumps({'restaurant':None,'food_total':None,'final_total':None,'coupon_discount':None,'coupon_minimum':None,'coupon_methods':[],'delivery':[{'name':n,'minimum':None,'regular':None,'member':None,'displayed':None} for n in METHODS],'notes':[]},ensure_ascii=False,indent=2)
 def parse_json(raw):
     if len(raw)>50000: raise ValueError('JSON이 너무 깁니다.')
