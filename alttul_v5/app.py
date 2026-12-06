@@ -8,9 +8,11 @@ from ocr_parser import read_image, extract
 
 ROOT=Path(__file__).parent
 st.set_page_config(page_title='알뜰배달단',page_icon='🛵',layout='centered')
-for _key in list(st.session_state):
-    if _key in ('threshold','discount','coupon_methods','selected') or any(_key.startswith(n) for n in METHODS) or _key.startswith('extra_'):
-        st.session_state[_key]=st.session_state[_key]
+# Persist only input widget values, never transient button states.
+_persistent_inputs = ('threshold', 'discount') + tuple(n+f for n in METHODS for f in ('minimum','regular','member')) + tuple(f'extra_{f}{i}' for i in range(3) for f in ('name','price'))
+for _key in _persistent_inputs:
+    if _key in st.session_state:
+        st.session_state[_key] = st.session_state[_key]
 st.markdown('<style>'+ (ROOT/'style.css').read_text()+'</style>',unsafe_allow_html=True)
 def won(v): return '확인 필요' if v is None else f'{v:,}원'
 def amount(label,key,default=None):
@@ -142,7 +144,7 @@ with st.container(key='discount_section'):
     use_coupon=st.session_state.get('use_coupon',False)
     threshold=discount=0; coupon_methods=[]
     with st.container(border=True,key='coupon_card'):
-        st.button('쿠폰 할인 · '+('사용 중' if use_coupon else '추가하기'),icon=':material/local_offer:',key='coupon_card_button',type='primary' if use_coupon else 'secondary',on_click=flip,args=('use_coupon',),use_container_width=True)
+        st.button('쿠폰 할인 · '+('사용 중' if use_coupon else '추가하기'),icon=':material/local_offer:',key='action_v72_coupon',type='primary' if use_coupon else 'secondary',on_click=flip,args=('use_coupon',),use_container_width=True)
         st.caption('사용 가능한 할인 쿠폰이 있나요?')
         if use_coupon:
             a,b=st.columns(2)
@@ -153,13 +155,13 @@ with st.container(key='discount_section'):
                 for col,n in zip(st.columns(2),METHODS[start:start+2]):
                     with col:
                         active=n in st.session_state.get('coupon_methods',[])
-                        st.button(n,icon=':material/check_circle:' if active else ':material/add_circle:',key='coupon_pick_'+n,type='primary' if active else 'secondary',on_click=toggle_coupon_method,args=(n,),use_container_width=True)
+                        st.button(n,icon=':material/check_circle:' if active else ':material/add_circle:',key='action_v72_coupon_pick_'+n,type='primary' if active else 'secondary',on_click=toggle_coupon_method,args=(n,),use_container_width=True)
             coupon_methods=st.session_state.get('coupon_methods',[])
             st.caption('이미 배달비에 반영된 회원 할인은 제외하세요.')
     extras=[]
     extra_open=st.session_state.get('extra_open',False)
     with st.container(border=True,key='extra_card'):
-        st.button('추가 메뉴 비교 · '+('사용 중' if extra_open else '추가하기'),icon=':material/shopping_basket:',key='extra_card_button',type='primary' if extra_open else 'secondary',on_click=flip,args=('extra_open',),use_container_width=True)
+        st.button('추가 메뉴 비교 · '+('사용 중' if extra_open else '추가하기'),icon=':material/shopping_basket:',key='action_v72_extra',type='primary' if extra_open else 'secondary',on_click=flip,args=('extra_open',),use_container_width=True)
         st.caption('음식을 추가하면 오히려 저렴해질까요?')
         if extra_open:
             st.caption('후보 중 한 개만 추가하는 경우를 각각 비교합니다.')
