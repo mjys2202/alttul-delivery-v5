@@ -29,3 +29,15 @@ def monthly(regular, member, count, subscription):
     a,b=regular[0]['결제 금액'],member[0]['결제 금액']
     delta=a-b
     return {'미가입':a*count,'가입':b*count+subscription,'절약':delta*count-subscription,'손익분기':(subscription+delta-1)//delta if delta>0 else (0 if subscription==0 and delta==0 else None)}
+
+def compare_multi(food, extras, methods, coupons, member):
+    rows=[]
+    for name,price in [('추가 없음',0),*extras]:
+        subtotal=food+price
+        for m in methods:
+            if subtotal<m.minimum: continue
+            eligible=[c for c in coupons if m.name in c['methods'] and subtotal>=c['threshold']]
+            saving=min(subtotal,max([0,sum(c['discount'] for c in eligible if c['stack'])]+[c['discount'] for c in eligible]))
+            fee=m.member if member else m.regular
+            rows.append({'방식':m.name,'추가 메뉴':name,'음식 금액':subtotal,'배달비':fee,'쿠폰':saving,'결제 금액':subtotal+fee-saving})
+    return sorted(rows,key=lambda r:r['결제 금액'])

@@ -65,7 +65,7 @@ def extract(text):
             for m in re.finditer(label+r'\s*[:：]?\s*([0-9][0-9,]*)\s*(?:원|운|%)',text): vals.add(int(m.group(1).replace(',','')))
         return next(iter(vals)) if len(vals)==1 else None
     restaurant=next((m.group(1).strip() for m in re.finditer(r'(?m)^\s*(BBQ[^\n>›]+?)(?:\s*[>›]|\s+함께주문|$)',text)), '')
-    return {'restaurant':restaurant,'food_total':find([r'메뉴\s*금액',r'음식\s*금액',r'음식\s*총\s*금액',r'주문\s*금액']),'final_total':find([r'결\s*제\s*예\s*정\s*금\s*액',r'최종\s*결제\s*금액']),'coupon_discount':None,'coupon_minimum':None,'coupon_methods':[],'delivery':[], 'notes':[]}
+    return {'restaurant':restaurant,'food_total':find([r'메뉴\s*금액',r'음식\s*금액',r'음식\s*총\s*금액',r'주문\s*금액']),'final_total':find([r'결\s*제\s*예\s*정\s*금\s*액',r'결제\s*예정\s*금액',r'최종\s*결제\s*금액']),'coupon_discount':None,'coupon_minimum':None,'coupon_methods':[],'delivery':[], 'notes':[]}
 
 def extract_images(images):
     text='\n'.join(i['text'] for i in images); out=extract(text)
@@ -93,5 +93,17 @@ def extract_images(images):
         if m: minimums.add(int(m.group(1).replace(',','')))
     if len(discounts)==1: out['coupon_discount']=discounts.pop()
     if len(minimums)==1: out['coupon_minimum']=minimums.pop()
+    out['minimum']=None
+    m=re.search(r'최소\s*주문\s*금액\s*[:：]?\s*([\d,]+)\s*원',text)
+    if m: out['minimum']=int(m.group(1).replace(',',''))
+    out['coupons']=[]
+    for line in text.splitlines():
+        compact=re.sub(r'\s+','',line)
+        if '클럽' in compact: continue
+        m=re.search(r'(?:일반쿠폰|쿠폰할인|할인쿠폰)[:：-]?(\d[\d,]*)원',compact)
+        if m:
+            value=int(m.group(1).replace(',',''))
+            c=dict(threshold=out.get('coupon_minimum') if len(discounts)<=1 else None,discount=value,methods=[],stack=False)
+            if c not in out['coupons']: out['coupons'].append(c)
     out['notes']=['사진별 정보를 통합했습니다. 같은 주문인지 확인하세요. 배민클럽 표시가 있으면 회원 요금 후보를 자동 입력합니다. 가게배달 단일 요금은 일반·회원 동일로 가정합니다. 모든 후보를 확인하세요. 배민클럽 할인은 일반 쿠폰에 포함하지 않습니다.']
     return out

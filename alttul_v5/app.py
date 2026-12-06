@@ -2,17 +2,17 @@ from pathlib import Path
 import html, json
 import streamlit as st
 import streamlit.components.v1 as components
-from calculator import METHODS, Method, compare, monthly
+from calculator import METHODS, Method, compare_multi, monthly
 from ai_parser import PROMPT, parse_json
 from ocr_parser import read_image, extract_images
-from delivery_defaults import normalize, DEFAULTS
+from delivery_defaults import normalize, DEFAULTS, REGULAR
 
 ROOT=Path(__file__).parent
 st.set_page_config(page_title='알뜰배달단',page_icon='🛵',layout='centered')
 # Persist only input widget values, never transient button states.
-_persistent_inputs = ('threshold', 'discount','food','restaurant') + tuple(n+f for n in METHODS for f in ('minimum','regular','member')) + tuple(f'extra_{f}{i}' for i in range(3) for f in ('name','price'))
-for _key in _persistent_inputs:
-    if _key in st.session_state:
+_persistent_inputs = tuple(n+f for n in METHODS for f in ('regular','member')) + ('food','restaurant','minimum','extra_price')
+for _key in list(st.session_state):
+    if _key in _persistent_inputs or _key.startswith('cp_'):
         st.session_state[_key] = st.session_state[_key]
 st.markdown('<style>'+ (ROOT/'style.css').read_text()+'</style>',unsafe_allow_html=True)
 def won(v): return '확인 필요' if v is None else f'{v:,}원'
@@ -24,25 +24,24 @@ def apply(data):
     s=st.session_state
     s['restaurant']=data.get('restaurant') or ''
     s['auto_loaded']=True
-    for k,f in [('food','food_total'),('discount','coupon_discount'),('threshold','coupon_minimum')]: s[k]=data.get(f)
-    s['use_coupon']=bool(data.get('coupon_discount'))
+    s['food']=data.get('food_total')
+    s['minimum']=data.get('minimum')
     s['selected']=[]
-    s['displayed_candidates']={}
-    s['member_sources']={}
     s['edit_fees']=False
-    s['extra_open']=False
+    s['extra_price']=0
+    for k in list(s):
+        if k.startswith('cp_'): del s[k]
+    coupons=data.get('coupons',[])
+    s['coupon_ids']=list(range(len(coupons)))
+    s['next_coupon']=len(coupons)
+    for i,c in enumerate(coupons):
+        for k in ('threshold','discount','methods','stack'): s[f'cp_{i}_{k}']=c.get(k)
     for n in METHODS:
-        for f in ('minimum','regular','member'): s[n+f]=None
+        s[n+'regular']=REGULAR[n]
+        s[n+'member']=DEFAULTS.get(n,REGULAR[n])
     for d in data.get('delivery',[]):
-        n=d['name']
-        s['displayed_candidates'][n]=d.get('displayed')
-        s['member_sources'][n]=d.get('member_source','분석값')
-        for f in ('minimum','regular','member'): s[n+f]=d.get(f)
-        if n=='픽업' and any(d.get(f) is not None for f in ('minimum','regular','member','displayed')):
-            for f in ('minimum','regular','member'): s[n+f]=0
-        if any(d.get(f) is not None for f in ('regular','member','displayed')): s['selected'].append(n)
-    s['coupon_methods']=data.get('coupon_methods',[])
-    for i in range(3): s[f'extra_name{i}']=''; s[f'extra_price{i}']=0
+        n=d['name']; s['selected'].append(n)
+        s[n+'regular']=d['regular']; s[n+'member']=d['member']
     s['confirmed']=False
     s['applied']=True
 
@@ -69,6 +68,10 @@ st.caption('편한 방법으로 주문 정보를 입력해 보세요.')
 if 'mode' not in st.session_state: st.session_state.mode='직접 입력'
 def choose_mode(name):
     st.session_state.mode=name
+    if name=='직접 입력':
+        st.session_state.selected=list(METHODS)
+        for n in METHODS:
+            st.session_state[n+'regular']=REGULAR[n]; st.session_state[n+'member']=DEFAULTS.get(n,REGULAR[n])
     st.session_state.auto_loaded=False
     st.session_state.confirmed=False
 with st.container(key='mode_cards'):
@@ -125,114 +128,82 @@ with st.container(border=True):
     else:
         st.text_input('음식점 이름 (선택)',key='restaurant',placeholder='예: BBQ 원주흥업점')
         food=amount('음식 총금액 (옵션 포함)', 'food')
+    minimum=amount('최소 주문금액 (배달 공통)', 'minimum')
+    extra=amount('추가 메뉴 가격 (선택, 원)', 'extra_price',0)
+    extras=[(f'{extra:,}원 메뉴 추가',extra)] if extra else []
+    if food is not None and extra: st.caption('추가 후 음식 총금액: '+won(food+extra))
     member=st.toggle('현재 멤버십 회원',key='is_member')
 with st.container(border=True):
     st.markdown('## 02 · 배달 방식')
-    st.caption('가능한 방식만 선택하세요. 무료인 경우에만 0원을 입력하세요.')
-    if 'selected' not in st.session_state: st.session_state.selected=[]
+    st.caption('가능한 방식만 선택하세요. 기본 요금은 예시이며 실제 요금과 다를 수 있습니다.')
+    if 'selected' not in st.session_state: st.session_state.selected=list(METHODS)
     def toggle_method(n):
-        selected=list(st.session_state.selected)
-        if n in selected: selected.remove(n)
-        else: selected.append(n)
-        st.session_state.selected=selected
+        chosen=list(st.session_state.selected)
+        if n in chosen: chosen.remove(n)
+        else: chosen.append(n)
+        st.session_state.selected=chosen
         st.session_state.confirmed=False
-    edit_fees=mode=='직접 입력' or st.toggle('배달비 직접 수정',key='edit_fees')
+    edit=st.toggle('배달비 직접 수정',key='edit_fees')
     methods=[]; missing=[]
-    cards=[('알뜰배달','경제적인 묶음 배달',':material/pedal_bike:'),('한집배달','우리 집까지 바로 배달',':material/bolt:'),('가게배달','음식점에서 직접 배달',':material/storefront:'),('픽업','매장에서 직접 수령',':material/shopping_bag:')]
     for start in (0,2):
-        for col,(n,desc,icon) in zip(st.columns(2),cards[start:start+2]):
-            with col:
+        for col,n in zip(st.columns(2),METHODS[start:start+2]):
+            with col, st.container(border=True,key='delivery_'+str(METHODS.index(n))):
                 active=n in st.session_state.selected
-                with st.container(border=True,key='delivery_'+str(cards.index((n,desc,icon)))):
-                    st.button(n+'\n\n'+desc+(' · 선택됨' if active else ' · 선택하기'),icon=icon,key='pick_'+n,type='primary' if active else 'secondary',on_click=toggle_method,args=(n,),use_container_width=True)
-                    if active:
-                        if n=='픽업':
-                            minimum=regular=mem=0
-                            st.caption('최소 주문금액 및 배달비 0원 (프로그램 가정)')
-                        else:
-                            minimum=amount('최소 주문금액',n+'minimum')
-                            if edit_fees or st.session_state.get(n+'regular') is None:
-                                regular=amount('일반 배달비',n+'regular')
-                            else:
-                                regular=st.session_state[n+'regular']; st.metric('일반 배달비',won(regular))
-                            if n+'member' not in st.session_state or (st.session_state[n+'member'] is None and n in DEFAULTS):
-                                if n in DEFAULTS: st.session_state[n+'member']=DEFAULTS[n]
-                                elif n=='가게배달' and regular is not None: st.session_state[n+'member']=regular
-                            if edit_fees or st.session_state.get(n+'member') is None:
-                                mem=amount('멤버십 배달비',n+'member')
-                            else:
-                                mem=st.session_state[n+'member']; st.metric('멤버십 배달비',won(mem))
-                            st.caption('회원 요금 기본값: 알뜰 0원 · 한집 1,000원. 실제 요금에 맞게 수정 가능.')
-                        if None in (minimum,regular,mem):
-                            missing.append(n); st.caption('빈 금액을 확인해 주세요.')
-                            candidate=st.session_state.get('displayed_candidates',{}).get(n)
-                            if candidate is not None: st.caption('사진에서 읽은 표시 요금: '+won(candidate))
-                        else:
-                            methods.append((n,minimum,regular,mem))
-                            if regular>mem: st.markdown(f'<div class="saving">멤버십 {regular-mem:,}원 절약</div>',unsafe_allow_html=True)
-                    else: st.caption('선택하여 비교에 추가')
-    st.caption(f'{len(st.session_state.selected)}가지 주문 방식 선택됨')
-def flip(key):
-    st.session_state[key]=not st.session_state.get(key,False)
+                st.button(n+(' · 선택됨' if active else ' · 선택하기'),key='pick_'+n,type='primary' if active else 'secondary',on_click=toggle_method,args=(n,),use_container_width=True)
+                if not active: continue
+                if n=='픽업': regular=mem=0; st.caption('최소 주문금액 및 배달비 0원 (프로그램 가정)')
+                else:
+                    if edit:
+                        regular=amount('일반 배달비',n+'regular',REGULAR[n])
+                        mem=amount('멤버십 배달비',n+'member',DEFAULTS.get(n,REGULAR[n]))
+                    else:
+                        regular=st.session_state.get(n+'regular',REGULAR[n]); mem=st.session_state.get(n+'member',DEFAULTS.get(n,regular))
+                        st.metric('일반 배달비',won(regular)); st.metric('멤버십 배달비',won(mem))
+                m=0 if n=='픽업' else minimum
+                if None in (m,regular,mem): missing.append(n)
+                else: methods.append((n,m,regular,mem))
+def add_coupon():
+    i=st.session_state.get('next_coupon',0)
+    st.session_state.coupon_ids=st.session_state.get('coupon_ids',[])+[i]
+    st.session_state.next_coupon=i+1
     st.session_state.confirmed=False
-
-def toggle_coupon_method(n):
-    chosen=list(st.session_state.get('coupon_methods',[]))
-    if n in chosen: chosen.remove(n)
-    else: chosen.append(n)
-    st.session_state.coupon_methods=chosen
+def remove_coupon(i):
+    st.session_state.coupon_ids=[j for j in st.session_state.coupon_ids if j!=i]
     st.session_state.confirmed=False
-
 with st.container(key='discount_section'):
-    st.markdown('## 03 · 할인과 추가 메뉴')
-    st.caption('더 저렴하게 주문할 수 있는 조건을 찾아보세요.')
-    use_coupon=st.session_state.get('use_coupon',False)
-    threshold=discount=0; coupon_methods=[]
-    with st.container(border=True,key='coupon_card'):
-        st.button('쿠폰 할인 · '+('사용 중' if use_coupon else '추가하기'),icon=':material/local_offer:',key='action_v72_coupon',type='primary' if use_coupon else 'secondary',on_click=flip,args=('use_coupon',),use_container_width=True)
-        st.caption('사용 가능한 할인 쿠폰이 있나요?')
-        if use_coupon:
+    st.markdown('## 03 · 할인 쿠폰')
+    st.caption('중복 사용이 확인된 쿠폰만 중복 가능으로 선택하세요. 배민클럽 배달 할인은 제외합니다.')
+    coupons=[]; invalid_coupon=False
+    for i in st.session_state.get('coupon_ids',[]):
+        with st.container(border=True):
+            st.button('쿠폰 삭제',key=f'remove_{i}',on_click=remove_coupon,args=(i,))
             a,b=st.columns(2)
-            with a: threshold=amount('최소 적용금액 (원)','threshold')
-            with b: discount=amount('할인금액 (원)','discount')
-            st.markdown('**쿠폰 적용 가능 방식**')
-            for start in (0,2):
-                for col,n in zip(st.columns(2),METHODS[start:start+2]):
-                    with col:
-                        active=n in st.session_state.get('coupon_methods',[])
-                        st.button(n,icon=':material/check_circle:' if active else ':material/add_circle:',key='action_v72_coupon_pick_'+n,type='primary' if active else 'secondary',on_click=toggle_coupon_method,args=(n,),use_container_width=True)
-            coupon_methods=st.session_state.get('coupon_methods',[])
-            st.caption('이미 배달비에 반영된 회원 할인은 제외하세요.')
-    extras=[]
-    extra_open=st.session_state.get('extra_open',False)
-    with st.container(border=True,key='extra_card'):
-        st.button('추가 메뉴 비교 · '+('사용 중' if extra_open else '추가하기'),icon=':material/shopping_basket:',key='action_v72_extra',type='primary' if extra_open else 'secondary',on_click=flip,args=('extra_open',),use_container_width=True)
-        st.caption('음식을 추가하면 오히려 저렴해질까요?')
-        if extra_open:
-            st.caption('후보 중 한 개만 추가하는 경우를 각각 비교합니다.')
-            for i in range(3):
-                a,b=st.columns([2,1])
-                with a: name=st.text_input(f'메뉴 {i+1}',key=f'extra_name{i}',placeholder='예: 치즈볼')
-                with b: price=amount(f'가격 {i+1} (원)',f'extra_price{i}',0)
-                if name.strip() and price: extras.append((name,price))
+            with a: threshold=amount('최소 적용금액',f'cp_{i}_threshold')
+            with b: discount=amount('할인금액',f'cp_{i}_discount')
+            chosen=st.multiselect('적용 가능 방식',METHODS,key=f'cp_{i}_methods')
+            stack=st.checkbox('다른 쿠폰과 중복 가능',key=f'cp_{i}_stack')
+            if None in (threshold,discount) or not chosen: invalid_coupon=True
+            else: coupons.append(dict(threshold=threshold,discount=discount,methods=chosen,stack=stack))
+    st.button('+ 쿠폰 추가하기',on_click=add_coupon,disabled=len(st.session_state.get('coupon_ids',[]))>=10,use_container_width=True)
 with st.container(key='membership_section'):
     st.markdown('## 04 · 멤버십 경제성')
     with st.container(border=True,key='membership_card'):
         st.markdown('### 멤버십, 가입하는 게 이득일까요?')
         st.caption('한 달 예상 지출을 비교해 보세요.')
-        subscription=amount('월 구독료 (원)','subscription',3990)
+        subscription=3990
+        st.metric('월 구독료 (고정)',won(subscription))
         count=st.slider('한 달 예상 주문 횟수',0,30,4,key='monthly_count')
         if st.checkbox('월 30회 초과 주문',key='more_orders'):
             count=st.number_input('월 예상 주문 횟수',31,1000,31,key='custom_count')
         st.markdown(f'<div class="pattern"><small>나의 예상 주문 패턴</small><strong>월 {count}회 · 구독료 {won(subscription)}</strong></div>',unsafe_allow_html=True)
-        st.caption('구독료는 예시 기본값입니다. 실제 구독료를 확인하세요.')
+        st.caption('구독료는 프로그램 고정값입니다. 실제 구독료를 확인하세요.')
 confirmed=st.checkbox('입력한 배달비와 최소 주문금액, 할인 조건을 확인했어요.',key='confirmed')
 if st.button('최저가 비교하기',icon=':material/calculate:',key='compare_final',type='primary',use_container_width=True):
-    if not confirmed or not methods or missing or food is None or food<=0 or None in (threshold,discount,subscription) or (use_coupon and not coupon_methods):
+    if not confirmed or not methods or missing or food is None or food<=0 or invalid_coupon:
         st.warning('음식 금액, 선택한 배달 방식의 빈칸, 할인 조건 및 확인 체크를 확인해 주세요.')
     else:
-        ms=[Method(n,a,b,c,n in coupon_methods) for n,a,b,c in methods]
-        reg=compare(food,extras,ms,threshold,discount,False); mem=compare(food,extras,ms,threshold,discount,True); rows=mem if member else reg
+        ms=[Method(n,a,b,c) for n,a,b,c in methods]
+        reg=compare_multi(food,extras,ms,coupons,False); mem=compare_multi(food,extras,ms,coupons,True); rows=mem if member else reg
         if not rows: st.warning('최소 주문금액을 충족하는 주문이 없어요.')
         else:
             best=rows[0]['결제 금액']; names=' · '.join(r['방식']+' / '+r['추가 메뉴'] for r in rows if r['결제 금액']==best)
