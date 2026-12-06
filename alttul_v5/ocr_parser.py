@@ -37,7 +37,7 @@ def read_image(raw):
             vals=[int(v.replace(',','')) for v in re.findall(r'(?<!\d)(\d[\d,]*)\s*(?:원|운|%|OF)',card)]
             if not vals and re.search(r'(?m)\b0\s*[F원운]?',card): vals=[0]
             # Two vertically ordered prices are candidates, not proof of membership.
-            d={'name':name,'minimum':None,'regular':None,'member':None,'displayed':None}
+            d={'name':name,'available':True,'minimum':None,'regular':None,'member':None,'displayed':None}
             if vals: d['displayed']=vals[-1]
             club_visible=bool(re.search(r'배\s*민\s*클럽\s*할인',text))
             if name=='가게배달' and len(vals)==1:
@@ -72,12 +72,12 @@ def extract_images(images):
     for name in ('한집배달','알뜰배달','가게배달','픽업'):
         rows=[d for i in images for d in i['delivery'] if d['name']==name]
         if not rows: continue
-        d={'name':name}
+        d={'name':name,'available':True}
         for k in ('minimum','regular','member','displayed'):
             vals={r.get(k) for r in rows if r.get(k) is not None}; d[k]=next(iter(vals)) if len(vals)==1 else None
         # Explicit club discount can reconstruct the original fee for the selected free-delivery card.
         club=re.search(r'배\s*민\s*클럽\s*할인[^\n]*?[-−]\s*([\d,]+)\s*원',text)
-        if name=='알뜰배달' and club and d['displayed']==0 and re.search(r'배\s*달\s*팁[^\n]*?0\s*[원운%]',text):
+        if name=='알뜰배달' and club and d['displayed']==0 and re.search(r'배\s*달\s*팁[^\n]*?0\s*[원운%]',text) and re.search(r'알뜰배달주문하기',re.sub(r'\s+','',text)):
             d['regular']=int(club.group(1).replace(',','')); d['member']=0
         # Infer only the selected card from its explicit discount; never copy it to other cards.
         if name=='픽업': d.update(minimum=0,regular=0,member=0,displayed=0)

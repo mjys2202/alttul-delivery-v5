@@ -15,3 +15,15 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(result['coupon_minimum'],18000)
     def test_club_not_coupon(self):
         self.assertIsNone(extract_images([{'text':'배민클럽 할인 -4,100원','delivery':[]}])['coupon_discount'])
+
+    def test_defaults(self):
+        from delivery_defaults import normalize
+        d=normalize({'delivery':[{'name':'알뜰배달','displayed':0},{'name':'한집배달','displayed':1000},{'name':'가게배달','displayed':3600},{'name':'픽업','displayed':0}]})['delivery']
+        self.assertEqual([x['member'] for x in d],[0,1000,3600,0])
+        self.assertIsNone(d[0].get('regular'))
+    def test_explicit_override(self):
+        from delivery_defaults import normalize
+        self.assertEqual(normalize({'delivery':[{'name':'한집배달','member':2000}]})['delivery'][0]['member'],2000)
+    def test_absent_method(self):
+        from delivery_defaults import normalize
+        self.assertNotIn('member',normalize({'delivery':[{'name':'알뜰배달'}]})['delivery'][0])

@@ -5,6 +5,7 @@ import streamlit.components.v1 as components
 from calculator import METHODS, Method, compare, monthly
 from ai_parser import PROMPT, parse_json
 from ocr_parser import read_image, extract_images
+from delivery_defaults import normalize, DEFAULTS
 
 ROOT=Path(__file__).parent
 st.set_page_config(page_title='알뜰배달단',page_icon='🛵',layout='centered')
@@ -19,6 +20,7 @@ def amount(label,key,default=None):
     if key not in st.session_state: st.session_state[key]=default
     return st.number_input(label,min_value=0,max_value=100000000,step=100,key=key,value=None)
 def apply(data):
+    data=normalize(data)
     s=st.session_state
     s['restaurant']=data.get('restaurant') or ''
     s['auto_loaded']=True
@@ -26,11 +28,15 @@ def apply(data):
     s['use_coupon']=bool(data.get('coupon_discount'))
     s['selected']=[]
     s['displayed_candidates']={}
+    s['member_sources']={}
+    s['edit_fees']=False
+    s['extra_open']=False
     for n in METHODS:
         for f in ('minimum','regular','member'): s[n+f]=None
     for d in data.get('delivery',[]):
         n=d['name']
         s['displayed_candidates'][n]=d.get('displayed')
+        s['member_sources'][n]=d.get('member_source','분석값')
         for f in ('minimum','regular','member'): s[n+f]=d.get(f)
         if n=='픽업' and any(d.get(f) is not None for f in ('minimum','regular','member','displayed')):
             for f in ('minimum','regular','member'): s[n+f]=0
@@ -41,12 +47,14 @@ def apply(data):
     s['applied']=True
 
 def preview(data):
+    data=normalize(data)
     st.markdown('#### 분석한 주문 정보')
     if data.get('restaurant'): st.write(data['restaurant'])
     a,b=st.columns(2); a.metric('음식 총액',won(data.get('food_total'))); b.metric('사진 속 결제금액',won(data.get('final_total')))
     for d in data.get('delivery',[]):
         if any(d.get(f) is not None for f in ('regular','member','displayed','minimum')):
             st.write(f"**{d['name']}** · 비회원 {won(d.get('regular'))} / 회원 {won(d.get('member'))}")
+            if d.get('member_source'): st.caption('회원 요금: '+d['member_source'])
             if d.get('displayed') is not None: st.caption('사진 표시 요금: '+won(d['displayed']))
     if data.get('coupon_discount') is not None: st.write('일반 쿠폰 할인: '+won(data['coupon_discount'])+' / 최소 적용금액: '+won(data.get('coupon_minimum')))
     for note in data.get('notes',[]): st.caption(note)
@@ -62,6 +70,7 @@ if 'mode' not in st.session_state: st.session_state.mode='직접 입력'
 def choose_mode(name):
     st.session_state.mode=name
     st.session_state.auto_loaded=False
+    st.session_state.confirmed=False
 with st.container(key='mode_cards'):
     for col,(name,desc,icon) in zip(st.columns(3), [('사진 분석','스크린샷으로 간편하게',':material/document_scanner:'),('ChatGPT','AI 분석 결과 가져오기',':material/auto_awesome:'),('직접 입력','원하는 조건으로 설정',':material/edit_square:')]):
         with col:
@@ -78,7 +87,7 @@ with st.container(border=True):
             try:
                 if not 1<=len(files)<=4 or sum(f.size for f in files)>20*1024*1024: raise ValueError('사진 1~4장, 총 20MB 이하로 선택하세요.')
                 with st.spinner('사진을 읽고 있어요…'): images=[read_image(f.getvalue()) for f in files]
-                st.session_state.ocr_text='\n'.join(i['text'] for i in images); st.session_state.ocr_data=extract_images(images)
+                st.session_state.ocr_text='\n'.join(i['text'] for i in images); st.session_state.ocr_data=normalize(extract_images(images)); apply(st.session_state.ocr_data)
             except Exception as e: st.error(f'사진을 읽지 못했습니다: {e}. ChatGPT 또는 직접 입력을 이용하세요.')
         if 'ocr_data' in st.session_state:
             preview(st.session_state.ocr_data)
@@ -99,7 +108,7 @@ with st.container(border=True):
         if st.button('분석 결과 확인',type='primary',use_container_width=True):
             st.session_state.pop('chat_data',None)
             st.session_state.auto_loaded=False
-            try: st.session_state.chat_data=parse_json(raw)
+            try: st.session_state.chat_data=normalize(parse_json(raw)); apply(st.session_state.chat_data)
             except Exception: st.error('답변을 읽지 못했어요. ChatGPT가 생성한 전체 답변을 다시 복사해 주세요.')
         if 'chat_data' in st.session_state: preview(st.session_state.chat_data)
     else: st.caption('아래에 주문 정보를 직접 입력하면 바로 비교할 수 있어요.')
@@ -127,6 +136,7 @@ with st.container(border=True):
         else: selected.append(n)
         st.session_state.selected=selected
         st.session_state.confirmed=False
+    edit_fees=mode=='직접 입력' or st.toggle('배달비 직접 수정',key='edit_fees')
     methods=[]; missing=[]
     cards=[('알뜰배달','경제적인 묶음 배달',':material/pedal_bike:'),('한집배달','우리 집까지 바로 배달',':material/bolt:'),('가게배달','음식점에서 직접 배달',':material/storefront:'),('픽업','매장에서 직접 수령',':material/shopping_bag:')]
     for start in (0,2):
@@ -141,8 +151,18 @@ with st.container(border=True):
                             st.caption('최소 주문금액 및 배달비 0원 (프로그램 가정)')
                         else:
                             minimum=amount('최소 주문금액',n+'minimum')
-                            regular=amount('일반 배달비',n+'regular')
-                            mem=amount('멤버십 배달비',n+'member')
+                            if edit_fees or st.session_state.get(n+'regular') is None:
+                                regular=amount('일반 배달비',n+'regular')
+                            else:
+                                regular=st.session_state[n+'regular']; st.metric('일반 배달비',won(regular))
+                            if n+'member' not in st.session_state or (st.session_state[n+'member'] is None and n in DEFAULTS):
+                                if n in DEFAULTS: st.session_state[n+'member']=DEFAULTS[n]
+                                elif n=='가게배달' and regular is not None: st.session_state[n+'member']=regular
+                            if edit_fees or st.session_state.get(n+'member') is None:
+                                mem=amount('멤버십 배달비',n+'member')
+                            else:
+                                mem=st.session_state[n+'member']; st.metric('멤버십 배달비',won(mem))
+                            st.caption('회원 요금 기본값: 알뜰 0원 · 한집 1,000원. 실제 요금에 맞게 수정 가능.')
                         if None in (minimum,regular,mem):
                             missing.append(n); st.caption('빈 금액을 확인해 주세요.')
                             candidate=st.session_state.get('displayed_candidates',{}).get(n)
