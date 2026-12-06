@@ -47,13 +47,12 @@ def preview(data):
     data=normalize(data)
     st.markdown('#### 분석한 주문 정보')
     if data.get('restaurant'): st.write(data['restaurant'])
-    a,b=st.columns(2); a.metric('음식 총액',won(data.get('food_total'))); b.metric('사진 속 결제예정금액 (확인용)',won(data.get('final_total')))
+    st.metric('음식 총액 (할인 전 메뉴 금액)',won(data.get('food_total')))
     for d in data.get('delivery',[]):
         if any(d.get(f) is not None for f in ('regular','member','displayed','minimum')):
             st.write(f"**{d['name']}** · 비회원 {won(d.get('regular'))} / 회원 {won(d.get('member'))}")
             if d.get('member_source'): st.caption('회원 요금: '+d['member_source'])
             if d.get('displayed') is not None: st.caption('사진 표시 요금: '+won(d['displayed']))
-    if data.get('coupon_discount') is not None: st.write('일반 쿠폰 할인: '+won(data['coupon_discount'])+' / 최소 적용금액: '+won(data.get('coupon_minimum')))
     for note in data.get('notes',[]): st.caption(note)
     st.caption('사진과 비교해 확인하세요. 불러오면 기존 주문 입력값이 교체됩니다.')
     st.button('주문 정보 불러오기',type='primary',on_click=apply,args=(data,),use_container_width=True)
@@ -84,7 +83,7 @@ mode=st.session_state.mode
 with st.container(border=True):
     if mode=='사진 분석':
         st.markdown('#### 결제금액 확인 화면으로 시작')
-        st.caption('결제금액을 확인해주세요 화면을 올려 주세요. 장바구니 사진은 선택입니다. 주소와 전화번호는 가려 주세요.')
+        st.caption('메뉴 금액이 보이는 장바구니 또는 주문하기 화면을 올려 주세요. 결제금액과 쿠폰은 자동 추출하지 않습니다. 주소와 전화번호는 가려 주세요.')
         files=st.file_uploader('사진 선택 (최대 4장)',type=['jpg','jpeg','png','webp'],accept_multiple_files=True)
         if st.button('사진 분석하기',type='primary',use_container_width=True):
             st.session_state.pop('ocr_data',None)
@@ -155,7 +154,7 @@ def remove_coupon(i):
     st.session_state.confirmed=False
 with st.container(key='discount_section'):
     st.markdown('## 03 · 할인 쿠폰')
-    st.caption('중복 사용이 확인된 쿠폰만 중복 가능으로 선택하세요. 배민클럽 배달 할인은 제외합니다.')
+    st.caption('쿠폰은 사진에서 추출하지 않습니다. 직접 입력하세요. 중복 사용이 확인된 쿠폰만 중복 가능으로 선택하세요. 배민클럽 배달 할인은 제외합니다.')
     coupons=[]; invalid_coupon=False
     for i in st.session_state.get('coupon_ids',[]):
         with st.container(border=True):

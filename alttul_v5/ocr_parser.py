@@ -45,7 +45,20 @@ def read_image(raw):
         elif len(vals)>=2 and vals[0]>vals[-1]: regular=vals[0]
         delivery.append(dict(name=name,available=True,regular=regular,displayed=vals[-1] if vals else None,minimum=None,member=None))
     if '픽업' in compact(text): delivery.append(dict(name='픽업',available=True,regular=0,member=0,minimum=0,displayed=0))
-    return dict(text=text,delivery=delivery)
+    # Retry only when the strict menu label was not recognized.
+    food = extract(text)['food_total']
+    if food is None:
+        gray = ImageOps.autocontrast(im.convert('L'))
+        scale = min(2, 3600 / max(gray.size))
+        if scale > 1:
+            gray = gray.resize(tuple(round(v * scale) for v in gray.size), Image.Resampling.LANCZOS)
+        try:
+            retry = pytesseract.image_to_string(gray, lang='kor+eng', config='--psm 6', timeout=30)
+            food = extract(retry)['food_total']
+            text += '\n' + retry
+        except RuntimeError:
+            pass
+    return dict(text=text,delivery=delivery,food_total=food)
 
 def extract(text):
     rows=[compact(l) for l in text.splitlines()]
@@ -56,14 +69,13 @@ def extract(text):
                 m=re.search(label+r'[:：]?(\d[\d,]*)원',line)
                 if m: vals.append(int(m.group(1).replace(',','')))
         return unique(vals)
-    restaurant=next((m.group(1).strip() for m in re.finditer(r'(?m)^\s*(BBQ[^\n>›]+?)(?:\s*[>›]|\s+함께주문|$)',text)), '')
-    return dict(restaurant=restaurant,food_total=find(['메뉴금액']),final_total=find(['결제예정금액']),minimum=find(['최소주문금액']),coupon_discount=None,coupon_minimum=None,coupon_methods=[],delivery=[],coupons=[],notes=[])
+    return dict(restaurant='',food_total=find(['메뉴금액']),final_total=None,minimum=None,coupon_discount=None,coupon_minimum=None,coupon_methods=[],delivery=[],coupons=[],notes=[])
 
 def extract_images(images):
     parsed=[extract(i['text']) for i in images]
     out=extract(''); notes=[]
-    for key in ('food_total','final_total','minimum'):
-        vals=[p[key] for p in parsed if p[key] is not None]; out[key]=unique(vals)
+    for key in ('food_total',):
+        vals=[i.get(key,p[key]) for i,p in zip(images,parsed) if i.get(key,p[key]) is not None]; out[key]=unique(vals)
         if len(set(vals))>1: notes.append(key+' 값이 사진마다 다릅니다. 직접 확인하세요.')
     out['restaurant']=unique([p['restaurant'] for p in parsed if p['restaurant']]) or ''
     for name in NAMES:
@@ -78,15 +90,8 @@ def extract_images(images):
         if club and '알뜰배달주문하기' in text and re.search(r'배달팁(?:자세히)?(?:\d[\d,]*원)?0원',text):
             for d in out['delivery']:
                 if d['name']=='알뜰배달' and d['regular'] is None: d['regular']=int(club.group(1).replace(',',''))
-        for line in i['text'].splitlines():
-            s=compact(line)
-            if '클럽' in s: continue
-            m=re.search(r'(?:일반쿠폰|쿠폰할인|할인쿠폰)[:：-]?(\d[\d,]*)원',s)
-            if m:
-                c=dict(threshold=None,discount=int(m.group(1).replace(',','')),methods=[],stack=False)
-                if c not in out['coupons']: out['coupons'].append(c)
     if out['food_total'] is None: notes.append('메뉴 금액을 찾지 못했습니다. 결제금액 확인 화면을 올리거나 직접 입력하세요.')
     if out['minimum'] is None: notes.append('최소 주문금액은 직접 확인하세요.')
-    notes.append('음식 총액은 메뉴 금액만 사용합니다. 하단 주문 버튼 금액과 개별 메뉴 가격은 제외합니다. 결제예정금액은 확인용이며 배민클럽 할인은 중복 차감하지 않습니다.')
+    notes.append('음식 총액은 메뉴 금액만 사용합니다. 하단 주문 버튼 금액과 개별 메뉴 가격은 제외합니다. 결제금액과 쿠폰은 자동 추출하지 않습니다. 쿠폰은 직접 입력하세요.')
     out['notes']=notes
     return out
