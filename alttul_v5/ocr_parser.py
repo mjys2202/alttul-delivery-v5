@@ -61,13 +61,15 @@ def read_image(raw):
     return dict(text=text,delivery=delivery,food_total=food)
 
 def extract(text):
-    rows=[compact(l) for l in text.splitlines()]
+    # Match only the menu subtotal row; the currency suffix is optional.
+    # Preserve spaces so unrelated numeric tokens are not concatenated.
+    rows=text.splitlines()
     def find(labels):
         vals=[]
         for line in rows:
-            for label in labels:
-                m=re.search(label+r'[:：]?(\d[\d,]*)원',line)
-                if m: vals.append(int(m.group(1).replace(',','')))
+            m=re.fullmatch(r'\s*메\s*뉴\s*금\s*액\s*[:：]?\s*(\d{1,3}(?:\s*,\s*\d{3})+|\d+)\s*(?:원|운|₩)?\s*',line)
+            if m:
+                vals.append(int(re.sub(r'[,\s]','',m.group(1))))
         return unique(vals)
     return dict(restaurant='',food_total=find(['메뉴금액']),final_total=None,minimum=None,coupon_discount=None,coupon_minimum=None,coupon_methods=[],delivery=[],coupons=[],notes=[])
 
