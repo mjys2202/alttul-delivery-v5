@@ -1,0 +1,155 @@
+from pathlib import Path
+import html, json
+import streamlit as st
+import streamlit.components.v1 as components
+from calculator import METHODS, Method, compare, monthly
+from ai_parser import PROMPT, parse_json
+from ocr_parser import read_image, extract
+
+ROOT=Path(__file__).parent
+st.set_page_config(page_title='알뜰배달단',page_icon='🛵',layout='centered')
+for _key in list(st.session_state):
+    if _key in ('threshold','discount','coupon_methods','selected') or any(_key.startswith(n) for n in METHODS) or _key.startswith('extra_'):
+        st.session_state[_key]=st.session_state[_key]
+st.markdown('<style>'+ (ROOT/'style.css').read_text()+'</style>',unsafe_allow_html=True)
+def won(v): return '확인 필요' if v is None else f'{v:,}원'
+def amount(label,key,default=None):
+    if key not in st.session_state: st.session_state[key]=default
+    return st.number_input(label,min_value=0,max_value=100000000,step=100,key=key,value=None)
+def apply(data):
+    s=st.session_state
+    s['restaurant']=data.get('restaurant') or ''
+    for k,f in [('food','food_total'),('discount','coupon_discount'),('threshold','coupon_minimum')]: s[k]=data.get(f)
+    s['use_coupon']=bool(data.get('coupon_discount'))
+    s['selected']=[]
+    for n in METHODS:
+        for f in ('minimum','regular','member'): s[n+f]=None
+    for d in data.get('delivery',[]):
+        n=d['name']
+        for f in ('minimum','regular','member'): s[n+f]=d.get(f)
+        if any(d.get(f) is not None for f in ('regular','member','displayed')): s['selected'].append(n)
+    s['coupon_methods']=data.get('coupon_methods',[])
+    for i in range(3): s[f'extra_name{i}']=''; s[f'extra_price{i}']=0
+    s['confirmed']=False
+    s['applied']=True
+
+def preview(data):
+    st.markdown('#### 분석한 주문 정보')
+    if data.get('restaurant'): st.write(data['restaurant'])
+    a,b=st.columns(2); a.metric('음식 총액',won(data.get('food_total'))); b.metric('사진 속 결제금액',won(data.get('final_total')))
+    for d in data.get('delivery',[]):
+        if any(d.get(f) is not None for f in ('regular','member','displayed','minimum')):
+            st.write(f"**{d['name']}** · 비회원 {won(d.get('regular'))} / 회원 {won(d.get('member'))}")
+            if d.get('displayed') is not None: st.caption('사진 표시 요금: '+won(d['displayed']))
+    for note in data.get('notes',[]): st.caption(note)
+    st.caption('사진과 비교해 확인하세요. 불러오면 기존 주문 입력값이 교체됩니다.')
+    st.button('주문 정보 불러오기',type='primary',on_click=apply,args=(data,),use_container_width=True)
+
+left,right=st.columns([1,5],vertical_alignment='center')
+left.image(str(ROOT/'logo.webp'),use_container_width=True)
+right.markdown('<div class="hero"><div class="eyebrow">ALTTUL DELIVERY · TEAM 04</div><h1>알뜰배달단</h1><p>오늘도 똑똑한 한 끼.</p></div>',unsafe_allow_html=True)
+st.markdown('## 주문 정보를 가져오세요')
+mode=st.radio('입력 방법',['📷 사진 분석','✨ ChatGPT','⌨ 직접 입력'],horizontal=True,label_visibility='collapsed',key='mode')
+with st.container(border=True):
+    if mode=='📷 사진 분석':
+        st.markdown('#### 장바구니 사진으로 시작')
+        st.caption('주소와 전화번호를 가린 사진을 올려 주세요. 음식 총액과 결제금액 후보를 찾습니다.')
+        files=st.file_uploader('사진 선택 (최대 4장)',type=['jpg','jpeg','png','webp'],accept_multiple_files=True)
+        if st.button('사진 분석하기',type='primary',use_container_width=True):
+            st.session_state.pop('ocr_data',None)
+            try:
+                if not 1<=len(files)<=4 or sum(f.size for f in files)>20*1024*1024: raise ValueError('사진 1~4장, 총 20MB 이하로 선택하세요.')
+                with st.spinner('사진을 읽고 있어요…'): text='\n'.join(read_image(f.getvalue()) for f in files)
+                st.session_state.ocr_text=text; st.session_state.ocr_data=extract(text)
+            except Exception as e: st.error(f'사진을 읽지 못했습니다: {e}. ChatGPT 또는 직접 입력을 이용하세요.')
+        if 'ocr_data' in st.session_state:
+            preview(st.session_state.ocr_data)
+            with st.expander('인식한 글자 확인'): st.text(st.session_state.ocr_text)
+    elif mode=='✨ ChatGPT':
+        st.markdown('#### AI로 주문 정보 가져오기')
+        st.caption('별도 API 비용 없이 이용하세요. ChatGPT 사용량 제한은 적용됩니다.')
+        st.write('**1. 분석 요청문 복사**')
+        # Copy occurs inside a user-clicked browser component. Download is a fallback.
+        payload=json.dumps(PROMPT,ensure_ascii=False).replace('<','\\u003c')
+        components.html('''<button id="copy" style="width:100%;padding:12px;background:#fff;color:#244f80;border:1px solid #b8c9db;border-radius:12px;font:600 15px sans-serif;cursor:pointer">분석 요청문 복사</button><script>const promptText='''+payload+''';document.getElementById('copy').onclick=async function(){try{await navigator.clipboard.writeText(promptText);this.textContent='복사 완료!'}catch(e){const t=document.createElement('textarea');t.value=promptText;document.body.appendChild(t);t.select();const ok=document.execCommand('copy');t.remove();this.textContent=ok?'복사 완료!':'아래 요청문 다운로드를 이용하세요';}};</script>''',height=55)
+        st.download_button('복사가 안 되면 요청문 다운로드',PROMPT,file_name='분석요청문.txt',mime='text/plain',use_container_width=True)
+        st.write('**2. ChatGPT에서 사진 분석**')
+        st.caption('개인정보를 가린 사진과 복사한 요청문을 함께 보내세요.')
+        st.link_button('ChatGPT 열기 ↗','https://chatgpt.com/',use_container_width=True)
+        st.write('**3. 분석 결과 가져오기**')
+        raw=st.text_area('ChatGPT 답변',placeholder='답변을 복사해 여기에 붙여넣으세요.',height=100,label_visibility='collapsed')
+        if st.button('분석 결과 확인',type='primary',use_container_width=True):
+            st.session_state.pop('chat_data',None)
+            try: st.session_state.chat_data=parse_json(raw)
+            except Exception: st.error('답변을 읽지 못했어요. ChatGPT가 생성한 전체 답변을 다시 복사해 주세요.')
+        if 'chat_data' in st.session_state: preview(st.session_state.chat_data)
+    else: st.caption('아래에 주문 정보를 직접 입력하면 바로 비교할 수 있어요.')
+if st.session_state.pop('applied',False): st.success('주문 정보를 불러왔어요. 빈칸만 확인해 주세요.')
+with st.container(border=True):
+    st.markdown('## 01 · 주문 정보')
+    st.text_input('음식점 이름 (선택)',key='restaurant',placeholder='예: BBQ 원주흥업점')
+    food=amount('음식 총금액 (옵션 포함)', 'food')
+    member=st.toggle('현재 멤버십 회원',key='is_member')
+with st.container(border=True):
+    st.markdown('## 02 · 배달 방식')
+    st.caption('가능한 방식만 선택하세요. 무료인 경우에만 0원을 입력하세요.')
+    selected=st.multiselect('비교할 배달 방식',METHODS,key='selected',placeholder='배달 방식 선택')
+    methods=[]; missing=[]
+    for n in selected:
+        with st.container(border=True):
+            st.markdown('**'+n+'**')
+            a,b,c=st.columns(3)
+            with a: minimum=amount('최소 주문금액',n+'minimum')
+            with b: regular=amount('비회원 배달비',n+'regular')
+            with c: mem=amount('회원 배달비',n+'member')
+            if None in (minimum,regular,mem): missing.append(n); st.caption('빈 금액을 확인해 주세요.')
+            else: methods.append((n,minimum,regular,mem))
+with st.container(border=True):
+    st.markdown('## 03 · 할인과 추가 메뉴')
+    use_coupon=st.toggle('일반 쿠폰 사용',key='use_coupon')
+    threshold=discount=0; coupon_methods=[]
+    if use_coupon:
+        a,b=st.columns(2)
+        with a: threshold=amount('쿠폰 최소 적용금액','threshold')
+        with b: discount=amount('쿠폰 할인금액','discount')
+        coupon_methods=st.multiselect('쿠폰 적용 가능 방식',METHODS,key='coupon_methods')
+        st.caption('이미 배달비에 반영된 회원 할인은 제외하세요.')
+    extras=[]
+    with st.expander('추가 메뉴도 비교하기 (선택)'):
+        st.caption('후보 중 한 개만 추가하는 경우를 각각 비교합니다.')
+        for i in range(3):
+            a,b=st.columns([2,1])
+            with a: name=st.text_input(f'메뉴 {i+1}',key=f'extra_name{i}')
+            with b: price=amount(f'가격 {i+1}',f'extra_price{i}',0)
+            if name.strip() and price: extras.append((name,price))
+with st.container(border=True):
+    st.markdown('## 04 · 멤버십 경제성')
+    a,b=st.columns(2)
+    with a: subscription=amount('월 구독료','subscription',3990)
+    with b: count=st.number_input('월 예상 주문 횟수',0,1000,4)
+    st.caption('구독료는 예시 기본값입니다. 실제 구독료를 확인하세요.')
+confirmed=st.checkbox('입력한 배달비와 최소 주문금액, 할인 조건을 확인했어요.',key='confirmed')
+if st.button('최저가 비교하기',type='primary',use_container_width=True):
+    if not confirmed or not methods or missing or food is None or food<=0 or None in (threshold,discount,subscription) or (use_coupon and not coupon_methods):
+        st.warning('음식 금액, 선택한 배달 방식의 빈칸, 할인 조건 및 확인 체크를 확인해 주세요.')
+    else:
+        ms=[Method(n,a,b,c,n in coupon_methods) for n,a,b,c in methods]
+        reg=compare(food,extras,ms,threshold,discount,False); mem=compare(food,extras,ms,threshold,discount,True); rows=mem if member else reg
+        if not rows: st.warning('최소 주문금액을 충족하는 주문이 없어요.')
+        else:
+            best=rows[0]['결제 금액']; names=' · '.join(r['방식']+' / '+r['추가 메뉴'] for r in rows if r['결제 금액']==best)
+            st.markdown(f'<div class="result"><p>가장 합리적인 주문</p><strong>{won(best)}</strong><p>{html.escape(names)}</p></div>',unsafe_allow_html=True)
+            with st.container(border=True):
+                st.markdown('### 주문 방식별 비교')
+                for r in rows:
+                    a,b=st.columns([3,1]); a.write(f"**{r['방식']}** · {r['추가 메뉴']}"); b.write(won(r['결제 금액']))
+                with st.expander('상세 계산 내역'): st.dataframe(rows,hide_index=True,use_container_width=True)
+            m=monthly(reg,mem,count,subscription)
+            if m:
+                with st.container(border=True):
+                    st.markdown('### 한 달 지출 비교')
+                    a,b=st.columns(2); a.metric('미가입',won(m['미가입'])); b.metric('가입',won(m['가입']))
+                    st.metric('가입 시 절약액' if m['절약']>=0 else '가입 시 추가 지출',won(abs(m['절약'])))
+                    st.write('손익분기 주문 횟수:',m['손익분기'] if m['손익분기'] is not None else '없음')
+                    st.caption('동일한 주문 반복 및 각 회원 상태별 최저가 기준입니다.')
+st.caption('ALTTUL DELIVERY · TEAM 04 | 배민 공식 연동 서비스가 아닙니다. 실제 결제금액을 확인하세요.')
