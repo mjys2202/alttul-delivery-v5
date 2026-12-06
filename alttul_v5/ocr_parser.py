@@ -18,4 +18,4 @@ def extract(text):
                 m=re.search(label+r'\s*[:：]?\s*([0-9][0-9,]*)\s*원',line)
                 if m: vals.add(int(m.group(1).replace(',','')))
         return next(iter(vals)) if len(vals)==1 else None
-    return {'restaurant':'','food_total':find(['음식\\s*금액','음식\\s*총\\s*금액','주문\\s*금액']),'final_total':find(['결제\\s*예정\\s*금액','최종\\s*결제\\s*금액']),'coupon_discount':None,'coupon_minimum':None,'coupon_methods':[],'delivery':[], 'notes':['OCR은 취소선과 회원 여부를 확정하지 않습니다. 아래 원문을 확인하고 배달비 및 쿠폰을 직접 입력하세요.']}
+    return {'restaurant':next((m.group(1).strip() for m in re.finditer(r'(?m)^\s*(BBQ[^>\n]+?)\s*>',text)), ''),'food_total':find(['메뉴\\s*금액','음식\\s*금액','음식\\s*총\\s*금액','주문\\s*금액']),'final_total':find(['결제\\s*예정\\s*금액','최종\\s*결제\\s*금액']),'coupon_discount':None,'coupon_minimum':None,'coupon_methods':[],'delivery':[], 'notes':['OCR은 취소선과 회원 여부를 확정하지 않습니다. 아래 원문을 확인하고 배달비 및 쿠폰을 직접 입력하세요.']}

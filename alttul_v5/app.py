@@ -9,7 +9,7 @@ from ocr_parser import read_image, extract
 ROOT=Path(__file__).parent
 st.set_page_config(page_title='알뜰배달단',page_icon='🛵',layout='centered')
 # Persist only input widget values, never transient button states.
-_persistent_inputs = ('threshold', 'discount') + tuple(n+f for n in METHODS for f in ('minimum','regular','member')) + tuple(f'extra_{f}{i}' for i in range(3) for f in ('name','price'))
+_persistent_inputs = ('threshold', 'discount','food','restaurant') + tuple(n+f for n in METHODS for f in ('minimum','regular','member')) + tuple(f'extra_{f}{i}' for i in range(3) for f in ('name','price'))
 for _key in _persistent_inputs:
     if _key in st.session_state:
         st.session_state[_key] = st.session_state[_key]
@@ -21,6 +21,7 @@ def amount(label,key,default=None):
 def apply(data):
     s=st.session_state
     s['restaurant']=data.get('restaurant') or ''
+    s['auto_loaded']=True
     for k,f in [('food','food_total'),('discount','coupon_discount'),('threshold','coupon_minimum')]: s[k]=data.get(f)
     s['use_coupon']=bool(data.get('coupon_discount'))
     s['selected']=[]
@@ -53,7 +54,9 @@ right.markdown('<div class="hero"><div class="eyebrow">ALTTUL DELIVERY · TEAM 0
 st.markdown('## 주문 정보를 가져오세요')
 st.caption('편한 방법으로 주문 정보를 입력해 보세요.')
 if 'mode' not in st.session_state: st.session_state.mode='직접 입력'
-def choose_mode(name): st.session_state.mode=name
+def choose_mode(name):
+    st.session_state.mode=name
+    st.session_state.auto_loaded=False
 with st.container(key='mode_cards'):
     for col,(name,desc,icon) in zip(st.columns(3), [('사진 분석','스크린샷으로 간편하게',':material/document_scanner:'),('ChatGPT','AI 분석 결과 가져오기',':material/auto_awesome:'),('직접 입력','원하는 조건으로 설정',':material/edit_square:')]):
         with col:
@@ -66,6 +69,7 @@ with st.container(border=True):
         files=st.file_uploader('사진 선택 (최대 4장)',type=['jpg','jpeg','png','webp'],accept_multiple_files=True)
         if st.button('사진 분석하기',type='primary',use_container_width=True):
             st.session_state.pop('ocr_data',None)
+            st.session_state.auto_loaded=False
             try:
                 if not 1<=len(files)<=4 or sum(f.size for f in files)>20*1024*1024: raise ValueError('사진 1~4장, 총 20MB 이하로 선택하세요.')
                 with st.spinner('사진을 읽고 있어요…'): text='\n'.join(read_image(f.getvalue()) for f in files)
@@ -89,15 +93,24 @@ with st.container(border=True):
         raw=st.text_area('ChatGPT 답변',placeholder='답변을 복사해 여기에 붙여넣으세요.',height=100,label_visibility='collapsed')
         if st.button('분석 결과 확인',type='primary',use_container_width=True):
             st.session_state.pop('chat_data',None)
+            st.session_state.auto_loaded=False
             try: st.session_state.chat_data=parse_json(raw)
             except Exception: st.error('답변을 읽지 못했어요. ChatGPT가 생성한 전체 답변을 다시 복사해 주세요.')
         if 'chat_data' in st.session_state: preview(st.session_state.chat_data)
     else: st.caption('아래에 주문 정보를 직접 입력하면 바로 비교할 수 있어요.')
+if mode!='직접 입력' and not st.session_state.get('auto_loaded',False):
+    st.stop()
 if st.session_state.pop('applied',False): st.success('주문 정보를 불러왔어요. 빈칸만 확인해 주세요.')
 with st.container(border=True):
-    st.markdown('## 01 · 주문 정보')
-    st.text_input('음식점 이름 (선택)',key='restaurant',placeholder='예: BBQ 원주흥업점')
-    food=amount('음식 총금액 (옵션 포함)', 'food')
+    st.markdown('## 01 · 주문 정보' if mode=='직접 입력' else '## 01 · 분석 정보 확인')
+    if mode!='직접 입력' and st.session_state.get('food') is not None:
+        st.metric('음식 총금액',won(st.session_state.food))
+        with st.expander('분석된 주문 정보 수정'):
+            st.text_input('음식점 이름 (선택)',key='restaurant')
+            food=amount('음식 총금액 (옵션 포함)', 'food')
+    else:
+        st.text_input('음식점 이름 (선택)',key='restaurant',placeholder='예: BBQ 원주흥업점')
+        food=amount('음식 총금액 (옵션 포함)', 'food')
     member=st.toggle('현재 멤버십 회원',key='is_member')
 with st.container(border=True):
     st.markdown('## 02 · 배달 방식')
