@@ -49,9 +49,16 @@ left,right=st.columns([1,5],vertical_alignment='center')
 left.image(str(ROOT/'logo.webp'),use_container_width=True)
 right.markdown('<div class="hero"><div class="eyebrow">ALTTUL DELIVERY · TEAM 04</div><h1>알뜰배달단</h1><p>오늘도 똑똑한 한 끼.</p></div>',unsafe_allow_html=True)
 st.markdown('## 주문 정보를 가져오세요')
-mode=st.radio('입력 방법',['📷 사진 분석','✨ ChatGPT','⌨ 직접 입력'],horizontal=True,label_visibility='collapsed',key='mode')
+st.caption('편한 방법으로 주문 정보를 입력해 보세요.')
+if 'mode' not in st.session_state: st.session_state.mode='직접 입력'
+def choose_mode(name): st.session_state.mode=name
+with st.container(key='mode_cards'):
+    for col,(name,desc,icon) in zip(st.columns(3), [('사진 분석','스크린샷으로 간편하게',':material/document_scanner:'),('ChatGPT','AI 분석 결과 가져오기',':material/auto_awesome:'),('직접 입력','원하는 조건으로 설정',':material/edit_square:')]):
+        with col:
+            st.button(name+'\n\n'+desc,icon=icon,key='mode_'+name,type='primary' if st.session_state.mode==name else 'secondary',on_click=choose_mode,args=(name,),use_container_width=True)
+mode=st.session_state.mode
 with st.container(border=True):
-    if mode=='📷 사진 분석':
+    if mode=='사진 분석':
         st.markdown('#### 장바구니 사진으로 시작')
         st.caption('주소와 전화번호를 가린 사진을 올려 주세요. 음식 총액과 결제금액 후보를 찾습니다.')
         files=st.file_uploader('사진 선택 (최대 4장)',type=['jpg','jpeg','png','webp'],accept_multiple_files=True)
@@ -65,7 +72,7 @@ with st.container(border=True):
         if 'ocr_data' in st.session_state:
             preview(st.session_state.ocr_data)
             with st.expander('인식한 글자 확인'): st.text(st.session_state.ocr_text)
-    elif mode=='✨ ChatGPT':
+    elif mode=='ChatGPT':
         st.markdown('#### AI로 주문 정보 가져오기')
         st.caption('별도 API 비용 없이 이용하세요. ChatGPT 사용량 제한은 적용됩니다.')
         st.write('**1. 분석 요청문 복사**')
@@ -93,17 +100,31 @@ with st.container(border=True):
 with st.container(border=True):
     st.markdown('## 02 · 배달 방식')
     st.caption('가능한 방식만 선택하세요. 무료인 경우에만 0원을 입력하세요.')
-    selected=st.multiselect('비교할 배달 방식',METHODS,key='selected',placeholder='배달 방식 선택')
+    if 'selected' not in st.session_state: st.session_state.selected=[]
+    def toggle_method(n):
+        selected=list(st.session_state.selected)
+        if n in selected: selected.remove(n)
+        else: selected.append(n)
+        st.session_state.selected=selected
+        st.session_state.confirmed=False
     methods=[]; missing=[]
-    for n in selected:
-        with st.container(border=True):
-            st.markdown('**'+n+'**')
-            a,b,c=st.columns(3)
-            with a: minimum=amount('최소 주문금액',n+'minimum')
-            with b: regular=amount('비회원 배달비',n+'regular')
-            with c: mem=amount('회원 배달비',n+'member')
-            if None in (minimum,regular,mem): missing.append(n); st.caption('빈 금액을 확인해 주세요.')
-            else: methods.append((n,minimum,regular,mem))
+    cards=[('알뜰배달','경제적인 묶음 배달',':material/pedal_bike:'),('한집배달','우리 집까지 바로 배달',':material/bolt:'),('가게배달','음식점에서 직접 배달',':material/storefront:'),('픽업','매장에서 직접 수령',':material/shopping_bag:')]
+    for start in (0,2):
+        for col,(n,desc,icon) in zip(st.columns(2),cards[start:start+2]):
+            with col:
+                active=n in st.session_state.selected
+                with st.container(border=True,key='delivery_'+str(cards.index((n,desc,icon)))):
+                    st.button(n+'\n\n'+desc+(' · 선택됨' if active else ' · 선택하기'),icon=icon,key='pick_'+n,type='primary' if active else 'secondary',on_click=toggle_method,args=(n,),use_container_width=True)
+                    if active:
+                        minimum=amount('최소 주문금액',n+'minimum')
+                        regular=amount('일반 배달비',n+'regular')
+                        mem=amount('멤버십 배달비',n+'member')
+                        if None in (minimum,regular,mem): missing.append(n); st.caption('빈 금액을 확인해 주세요.')
+                        else:
+                            methods.append((n,minimum,regular,mem))
+                            if regular>mem: st.markdown(f'<div class="saving">멤버십 {regular-mem:,}원 절약</div>',unsafe_allow_html=True)
+                    else: st.caption('선택하여 비교에 추가')
+    st.caption(f'{len(st.session_state.selected)}가지 주문 방식 선택됨')
 with st.container(border=True):
     st.markdown('## 03 · 할인과 추가 메뉴')
     use_coupon=st.toggle('일반 쿠폰 사용',key='use_coupon')

@@ -1,1 +1,10 @@
 .block-container{max-width:880px;padding-top:2rem;padding-bottom:3rem} h1,h2,h3{letter-spacing:-.035em} h2{font-size:1.35rem!important} [data-testid="stVerticalBlockBorderWrapper"]{background:white;border-radius:20px!important;border:1px solid #dce5ef!important;box-shadow:0 4px 16px #142d4e08} [data-testid="stMetric"]{background:#f3f7fb;border-radius:14px;padding:12px} [data-testid="stMetricValue"]{font-size:1.55rem} .hero{background:#142d4e;color:white;border-radius:22px;padding:22px 26px;margin-bottom:16px}.hero h1{color:white;margin:0;font-size:2rem}.hero p{color:#c5d7eb;margin:8px 0 0}.eyebrow{font-size:.72rem;letter-spacing:.16em;color:#a9c9e6;font-weight:700}.stButton button,.stLinkButton a{border-radius:12px;min-height:44px;font-weight:600}.stTextInput input,.stNumberInput input{font-variant-numeric:tabular-nums}.result{background:#142d4e;color:white;border-radius:18px;padding:22px}.result strong{font-size:2rem;color:white}.result p{margin:4px 0;color:#d0e1f0} [data-testid="stCaptionContainer"]{color:#53647a} @media(max-width:600px){.block-container{padding:1rem}.hero{padding:18px}.hero h1{font-size:1.6rem}}
+
+/* V6 selection cards */
+.st-key-mode_cards button{min-height:124px;white-space:pre-line;border-radius:18px;padding:14px 8px;flex-direction:column;justify-content:center;gap:8px;box-shadow:0 3px 12px #142d4e0b}
+.st-key-mode_cards button p,[class*="st-key-delivery_"] button p{white-space:pre-line;text-align:center;line-height:1.5}
+.st-key-mode_cards button[kind="secondary"],[class*="st-key-delivery_"] button[kind="secondary"]{background:white;color:#142d4e;border:1px solid #dce5ef}
+[class*="st-key-delivery_"] button{min-height:84px;white-space:pre-line;border-radius:14px;justify-content:center}
+[data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]{display:none!important}
+.saving{background:#eaf5f2;color:#237c6b;border-radius:10px;padding:10px;font-weight:600;font-size:.9rem}
+@media(max-width:600px){.st-key-mode_cards button{min-height:100px;padding:8px 4px}.st-key-mode_cards button p{font-size:.85rem}}
